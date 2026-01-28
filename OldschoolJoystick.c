@@ -145,7 +145,7 @@ int main(void)
   setup_io();
   tusb_init();
 
-  printf("Oldschool Joystick\n");
+//  printf("Oldschool Joystick\n");
 
   multicore_reset_core1();
   multicore_launch_core1(read_task);
@@ -192,11 +192,11 @@ void tud_resume_cb(void)
 // USB HID
 //--------------------------------------------------------------------+
 
-static void send_hid_report(uint8_t report_id)
+static void send_hid_report(uint8_t instance)
 {
 
   // skip if hid is not ready yet
-  if ( !tud_hid_ready() ) return;
+  if ( !tud_hid_n_ready(instance) ) return;
 
   hid_gamepad_report_t report =
   {
@@ -204,12 +204,12 @@ static void send_hid_report(uint8_t report_id)
     .hat = 0, .buttons = 0
   };
 
-  uint8_t joy =       (button_buffer[0] >> ((report_id-1) * 8)) & 0xff;
-  uint8_t last_send = (button_buffer[1] >> ((report_id-1) * 8)) & 0xff;
+  uint8_t joy =       (button_buffer[0] >> ((3 - instance) * 8)) & 0xff;
+  uint8_t last_send = (button_buffer[1] >> ((3 - instance) * 8)) & 0xff;
 
   if (joy || joy != last_send) {
     // report.buttons = joy;
-    printf("Sending report %d\n", report_id);
+//    printf("Sending report for pad %d\n", instance+1);
     if (joy & 0x1) {
       report.x = INT8_MIN; // left = GPIO (report_id-1)*8 + 2
     } else if (joy & 0x2) {
@@ -228,14 +228,9 @@ static void send_hid_report(uint8_t report_id)
 
     report.buttons = (joy >> 4) & 0x3; // GPIO (report_id-1)*8 + 6,7
 
-    tud_hid_report(report_id, &report, sizeof(report));
-    button_buffer[1] &= ~(0xff << ((report_id-1) * 8));
-    button_buffer[1] |=  (joy << ((report_id-1) * 8));
-  } else {
-    report_id++;
-    if (report_id < REPORT_ID_COUNT) {
-      send_hid_report(report_id);
-    }
+    tud_hid_n_report(instance, 1, &report, sizeof(report));
+    button_buffer[1] &= ~(0xff << ((3 - instance) * 8));
+    button_buffer[1] |=  (joy << ((3 - instance) * 8));
   }
 
 #if 0
@@ -291,7 +286,8 @@ void hid_task(void)
   }else
   {
     // Send the 1st of report chain, the rest will be sent by tud_hid_report_complete_cb()
-    send_hid_report(REPORT_ID_GAMEPAD_1);
+    for (int i=0; i<4; i++)
+      send_hid_report(i);
   }
 }
 
@@ -302,13 +298,6 @@ void tud_hid_report_complete_cb(uint8_t instance, uint8_t const* report, uint16_
 {
   (void) instance;
   (void) len;
-
-  uint8_t next_report_id = report[0] + 1;
-
-  if (next_report_id < REPORT_ID_COUNT)
-  {
-    send_hid_report(next_report_id);
-  }
 }
 
 // Invoked when received GET_REPORT control request
